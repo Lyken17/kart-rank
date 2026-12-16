@@ -1,0 +1,6 @@
+# Only the self-contained page and its GitHub Pages configuration are public.
+/*
+!/.gitignore
+!/.nojekyll
+!/CNAME
+!/index.html
