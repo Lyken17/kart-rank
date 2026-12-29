@@ -963,6 +963,19 @@ function buildDirectory() {
   return accounts
 }
 
+// A finish-panel review can be newer than the last full standings update.
+function recentProfileReviews(accounts,asOf) {
+  const reviews = []
+  for (const p of accounts.values()) {
+    const checked = p.attempts.filter(({row})=>row.finishStats?.checked > asOf)
+    if (!checked.length) continue
+    const date = checked.map(({row})=>row.finishStats.checked).sort().at(-1)
+    const onDate = checked.filter(({row})=>row.finishStats.checked === date)
+    reviews.push({uid:p.uid,name:p.name,date,count:onDate.length,tracks:new Set(onDate.map(a=>a.track.id)).size})
+  }
+  return reviews.sort((a,b)=>b.date.localeCompare(a.date) || b.count-a.count)
+}
+
 function verifiedSummary(p) {
   const best = p.attempts.filter(({row})=>row.rank)
   if (!best.some(({row})=>row.finishStats)) return ''
@@ -1080,8 +1093,14 @@ function initProfiles() {
   })
   function readProfileLink() {
     const route = location.hash.match(/^#profiles(?:\/(\d+))?$/)
-    if (route) openDirectory(route[1])
+    if (route) {
+      if (dialog.open) dialog.close()
+      openDirectory(route[1])
+    } else if (roster.open) roster.close()
   }
+  roster.addEventListener('close',()=>{
+    if (!roster.open && location.hash.startsWith('#profiles')) setBoardLink(homeLink())
+  })
   addEventListener('hashchange',readProfileLink)
   readProfileLink()
 }
@@ -1223,6 +1242,10 @@ function switchBoard(view) {
 
 function showUpdates() {
   const selection = latestChanges(data,tracks)
+  const reviews = profileReviews.map(r=>
+    `<a class="score-jump" href="#profiles/${r.uid}" aria-haspopup="dialog">
+      <span>${esc(r.name)}<small>${fmtDate(r.date)} 核对了 ${r.tracks} 张赛道的 ${r.count} 条完赛录像</small></span>
+      <strong>个人成绩</strong>${icon('down')}</a>`).join('')
   const revised = tracks.flatMap(t => t.rows.filter(r=>r.revision?.checked===data.asOf).map(r=>({t,r})))
   const corrections = revised.map(({t,r}) =>
     `<a class="score-jump" href="${esc(r.url)}" ${openInNew}>
@@ -1251,7 +1274,8 @@ function showUpdates() {
     return `<a class="score-jump" href="#track/${t.id}${ai?'/ai':''}"><span>${esc(t.name)}<small>${esc(line)}</small></span><strong>${value}</strong>${icon('down')}</a>`
   }).join('')
   showDialog(`<div class="updates">
-    <h2 id="dialog-title">本次更新</h2>
+    <h2 id="dialog-title">${reviews ? '最近更新' : '本次更新'}</h2>
+    ${reviews ? `<h3>选手资料</h3>${reviews}<h3>全站榜单 · ${fmtDate(data.asOf)}</h3>` : ''}
     <p>本次收录 ${items.length} 条计时，涉及 ${selection.length} 张赛道。${fmtDate(data.updateFrom)} 起上传 ${recent} 条，另补录 ${items.length-recent} 条早期投稿。</p>
     ${data.updateNote ? `<p class="release-note">${esc(formatNotes(data.updateNote))}</p>` : ''}
     <details class="by-account"><summary>查看 ${uploaders.length} 位 UP 主的 ${count} 条新投稿</summary>
@@ -1320,6 +1344,7 @@ const pagePresets = {
   '#ai':aiDefaults, '#ai/qualified':{...aiDefaults,pool:'met'}, '#ai/pending':{...aiDefaults,pool:'pending'}
 }
 const directory = buildDirectory()
+const profileReviews = recentProfileReviews(directory,data.asOf)
 const state = {...(pagePresets[location.hash] || defaults)}
 const aiRankings = () => state.type === 'ai' && state.recent && state.best
 function homeLink() {
@@ -1713,7 +1738,7 @@ function downloadCsv(rows,filename) {
   a.remove()
   setTimeout(()=>URL.revokeObjectURL(url),3000)
 }
-$('as-of').textContent = fmtDate(data.asOf)+' 更新 ›'
+$('as-of').textContent = fmtDate(profileReviews[0]?.date || data.asOf)+' 更新 ›'
 initProfiles()
 syncAppearance()
 render()
